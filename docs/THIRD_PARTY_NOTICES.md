@@ -18,7 +18,7 @@ MCHOSE HUB 插件标识使用 M HUB 1.0.0 自带的 `resources/icon.ico` 中原�
 
 ## MiSans
 
-内置未经修改的 MiSans VF 4.009，来自小米官方字体下载包。适用许可和来源哈希见 `licenses/fonts/MiSans/`。项目 MIT 不覆盖字体，字体仅作为本应用的组成部分提供。
+仓库保留未经修改的 MiSans VF 4.009 源文件及来源记录，来自小米官方字体下载包；发布包不再把该字体文件加载进 WebView。运行时字体栈优先使用系统已安装的 MiSans，未安装时回退到系统字体。适用许可和来源哈希见 `licenses/fonts/MiSans/`。项目 MIT 不覆盖字体。
 
 ## 协议实现参考
 

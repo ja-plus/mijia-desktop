@@ -27,6 +27,9 @@ const RETRY_AFTER: Duration = Duration::from_secs(10);
 const CAPACITY: usize = 256;
 const MAX_ENTRY_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_DISK_BYTES: u64 = 32 * 1024 * 1024;
+// Disk keeps a month of resources; memory only needs what the current views
+// actually reuse. Sizing the resident set by bytes avoids 256 x 4 MiB peaks.
+const MAX_MEMORY_BYTES: usize = 8 * 1024 * 1024;
 const TEMP_MAX_AGE: u64 = 60 * 60;
 
 #[derive(Clone, Debug)]
@@ -40,6 +43,7 @@ pub(crate) struct CachedUiResource {
 struct Entry {
     value: Arc<Value>,
     fetched_at: u64,
+    bytes: usize,
 }
 
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
@@ -186,16 +190,19 @@ impl UiResourceCache {
 
     async fn remember(&self, identity: String, entry: Entry) {
         let mut memory = self.inner.memory.lock().await;
-        if memory.len() >= CAPACITY && !memory.contains_key(&identity) {
-            if let Some(oldest) = memory
+        memory.insert(identity.clone(), entry);
+        let mut total: usize = memory.values().map(|entry| entry.bytes).sum();
+        while memory.len() > CAPACITY || (memory.len() > 1 && total > MAX_MEMORY_BYTES) {
+            let oldest = memory
                 .iter()
+                .filter(|(candidate, _)| *candidate != &identity)
                 .min_by_key(|(_, entry)| entry.fetched_at)
-                .map(|(key, _)| key.clone())
-            {
-                memory.remove(&oldest);
+                .map(|(candidate, _)| candidate.clone());
+            let Some(oldest) = oldest else { break; };
+            if let Some(removed) = memory.remove(&oldest) {
+                total = total.saturating_sub(removed.bytes);
             }
         }
-        memory.insert(identity, entry);
     }
 
     async fn refresh<F, Fut>(&self, identity: String, fetch: F) -> Result<Entry>
@@ -253,6 +260,7 @@ impl UiResourceCache {
                 let entry = Entry {
                     value: Arc::new(envelope.value),
                     fetched_at: envelope.fetched_at,
+                    bytes: bytes.len(),
                 };
                 self.remember(identity.clone(), entry.clone()).await;
                 self.inner.failures.lock().await.remove(&identity);
@@ -342,6 +350,10 @@ fn safe_directory(directory: &Path) -> bool {
 }
 
 fn read_envelope(path: &Path) -> Option<Envelope> {
+    read_envelope_with_size(path).map(|(envelope, _)| envelope)
+}
+
+fn read_envelope_with_size(path: &Path) -> Option<(Envelope, usize)> {
     let metadata = std::fs::symlink_metadata(path).ok()?;
     if !metadata.is_file() || !not_reparse(&metadata) || metadata.len() > MAX_ENTRY_BYTES {
         return None;
@@ -356,14 +368,15 @@ fn read_envelope(path: &Path) -> Option<Envelope> {
     if bytes.len() as u64 > MAX_ENTRY_BYTES {
         return None;
     }
-    serde_json::from_slice(&bytes).ok()
+    let envelope = serde_json::from_slice(&bytes).ok()?;
+    Some((envelope, bytes.len()))
 }
 
 fn read_entry(directory: &Path, identity: &str, now: u64) -> Option<Entry> {
     if !safe_directory(directory) {
         return None;
     }
-    let envelope = read_envelope(&directory.join(format!("{identity}.json")))?;
+    let (envelope, bytes) = read_envelope_with_size(&directory.join(format!("{identity}.json")))?;
     if envelope.version != VERSION
         || envelope.identity != identity
         || !valid_time(envelope.fetched_at, now)
@@ -374,6 +387,7 @@ fn read_entry(directory: &Path, identity: &str, now: u64) -> Option<Entry> {
     Some(Entry {
         value: Arc::new(envelope.value),
         fetched_at: envelope.fetched_at,
+        bytes,
     })
 }
 
@@ -841,5 +855,23 @@ mod tests {
         assert!(recent_temporary.exists());
         assert!(nested.is_dir());
         std::fs::remove_dir(nested).unwrap();
+    }
+
+    #[tokio::test]
+    async fn memory_resources_are_evicted_by_total_bytes() {
+        let directory = Directory::new();
+        let now = Arc::new(AtomicU64::new(1_000_000));
+        let store = cache(&directory, &now);
+        let bytes = 3 * 1024 * 1024;
+        for index in 0..4 {
+            store.remember(identity(&format!("resource-{index}")), Entry {
+                value: Arc::new(json!({"index": index})),
+                fetched_at: index,
+                bytes,
+            }).await;
+        }
+        let memory = store.inner.memory.lock().await;
+        assert!(memory.len() <= 2);
+        assert!(memory.values().map(|entry| entry.bytes).sum::<usize>() <= MAX_MEMORY_BYTES);
     }
 }

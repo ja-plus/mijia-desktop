@@ -12,6 +12,10 @@ use tokio::sync::Mutex;
 
 const DAY: u64 = 86400;
 const CAPACITY: usize = 256;
+// A single registry download may legitimately be 32 MiB, so keep one entry even
+// when it alone exceeds the budget. The budget only prevents several large
+// spec responses from accumulating in the renderer's address space.
+const MEMORY_BUDGET: usize = 24 * 1024 * 1024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Key {
     Registry,
@@ -79,6 +83,7 @@ impl Key {
 struct Entry {
     value: Arc<Value>,
     fetched_at: u64,
+    bytes: usize,
 }
 #[derive(Serialize, Deserialize, schemars::JsonSchema)]
 struct Envelope {
@@ -113,9 +118,11 @@ impl MetadataCache {
     pub(crate) async fn fixture(key: Key, value: Value) -> Self {
         assert!(key.valid(&value));
         let cache = Self::configured("http://127.0.0.1:1/".into(), None).unwrap();
+        let bytes = serde_json::to_vec(&value).unwrap().len();
         cache.remember(key.identity(), Entry {
             value: Arc::new(value),
             fetched_at: epoch_secs(),
+            bytes,
         }).await;
         cache
     }
@@ -186,6 +193,7 @@ impl MetadataCache {
             Some(Entry {
                 value: Arc::new(envelope.value),
                 fetched_at: envelope.fetched_at,
+                bytes: meta.len() as usize,
             })
         })
         .await
@@ -196,16 +204,19 @@ impl MetadataCache {
     }
     async fn remember(&self, key: String, entry: Entry) {
         let mut memory = self.inner.memory.lock().await;
-        if memory.len() >= CAPACITY && !memory.contains_key(&key) {
-            if let Some(old) = memory
+        memory.insert(key.clone(), entry);
+        let mut total: usize = memory.values().map(|entry| entry.bytes).sum();
+        while memory.len() > CAPACITY || (memory.len() > 1 && total > MEMORY_BUDGET) {
+            let oldest = memory
                 .iter()
-                .min_by_key(|(_, e)| e.fetched_at)
-                .map(|(key, _)| key.clone())
-            {
-                memory.remove(&old);
+                .filter(|(candidate, _)| *candidate != &key)
+                .min_by_key(|(_, entry)| entry.fetched_at)
+                .map(|(candidate, _)| candidate.clone());
+            let Some(oldest) = oldest else { break; };
+            if let Some(removed) = memory.remove(&oldest) {
+                total = total.saturating_sub(removed.bytes);
             }
         }
-        memory.insert(key, entry);
     }
     pub async fn get(&self, key: Key) -> Result<Arc<Value>> {
         if let Some(entry) = self.cached(&key).await {
@@ -286,6 +297,7 @@ impl MetadataCache {
             let entry = Entry {
                 value: Arc::new(value),
                 fetched_at: epoch_secs(),
+                bytes: bytes.len(),
             };
             Ok(entry)
         }
@@ -536,5 +548,20 @@ mod tests {
         assert!(a.is_ok() && b.is_ok());
         server.join().unwrap();
         assert_eq!(count.load(Ordering::Relaxed), 1);
+    }
+    #[tokio::test]
+    async fn memory_cache_evicts_by_bytes_not_only_entry_count() {
+        let cache = MetadataCache::configured("http://127.0.0.1:1/".into(), None).unwrap();
+        let bytes = 9 * 1024 * 1024;
+        for index in 0..3 {
+            cache.remember(format!("instance:{index}"), Entry {
+                value: Arc::new(json!({"index": index})),
+                fetched_at: index,
+                bytes,
+            }).await;
+        }
+        let memory = cache.inner.memory.lock().await;
+        assert!(!memory.contains_key("instance:0"));
+        assert!(memory.values().map(|entry| entry.bytes).sum::<usize>() <= MEMORY_BUDGET);
     }
 }

@@ -33,12 +33,14 @@ function sensorChartLeft(host:HTMLElement,firstLabel:string):number{
  context.font=`11.25px ${getComputedStyle(host).fontFamily}`;
  return sensorTextInset+Math.ceil(context.measureText(firstLabel).width/2);
 }
-function trackChart(chart:EChartsType):void {
+function trackChart(chart:EChartsType):AbortSignal {
   if(!charts.size){window.addEventListener('appearance-change',themeChanged);window.addEventListener('pagehide',pageHidden);resourceCleanup=backgroundWork.subscribe(paused=>{for(const c of charts){if(c.isDisposed())continue;if(paused)c.getZr().animation.pause();else{c.getZr().animation.resume();if(c.getDom().isConnected){c.resize();applyChartAppearance(c);}}}});}
   charts.add(chart);let frame:number|undefined;
+  const controller=new AbortController();
   applyChartAppearance(chart);
   const observer=new ResizeObserver(()=>{if(backgroundWork.paused)return;if(frame!==undefined)cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{frame=undefined;if(!chart.isDisposed()&&chart.getDom().isConnected){const host=chart.getDom();if(Math.abs(chart.getWidth()-host.clientWidth)>.5||Math.abs(chart.getHeight()-host.clientHeight)>.5)chart.resize();}});});
-  observer.observe(chart.getDom());resizeCleanups.set(chart,()=>{observer.disconnect();if(frame!==undefined)cancelAnimationFrame(frame);});
+  observer.observe(chart.getDom());resizeCleanups.set(chart,()=>{controller.abort();observer.disconnect();if(frame!==undefined)cancelAnimationFrame(frame);});
+  return controller.signal;
 }
 function disposeChart(chart:EChartsType):void {resizeCleanups.get(chart)?.();resizeCleanups.delete(chart);releaseSvgChartPointer(chart);chart.dispose();charts.delete(chart);if(!charts.size){window.removeEventListener('appearance-change',themeChanged);window.removeEventListener('pagehide',pageHidden);resourceCleanup?.();resourceCleanup=undefined;}}
 export function disposeHistoryCharts(scope?: ParentNode): void {
@@ -89,7 +91,7 @@ export function scaleWeightChart(records:readonly ScaleMeasurement[],metric:Scal
     const markerInset=Math.ceil((markerSize+markerBorder)/2)+1;
     const weightAxis=overview?overviewWeightAxis(rows.map(row=>row.weight)):undefined;
     const labelInset=weightAxis?Math.max(28*u,String(weightAxis.max).length*labelSize*.68+9*u):0;
-    trackChart(chart);
+    const signal=trackChart(chart);
     const marker=()=>[{coord:points[index]}];
     const guide=()=>[{xAxis:points[index][0]}];
     chart.setOption({
@@ -142,14 +144,14 @@ export function scaleWeightChart(records:readonly ScaleMeasurement[],metric:Scal
         if(Math.abs(rows[offset].timeMs-target)<Math.abs(rows[nearest].timeMs-target))nearest=offset;
       }
       choose(nearest);
-    });
+    },{signal});
     plot.addEventListener('keydown',event=>{
       const next=event.key==='ArrowLeft'?index-1:event.key==='ArrowRight'?index+1:
         event.key==='Home'?0:event.key==='End'?rows.length-1:undefined;
       if(next===undefined||chart.isDisposed())return;
       event.preventDefault();
       choose(next);
-    });
+    },{signal});
     plot.dataset.rendered='true';
   })().catch(()=>{
     for(const chart of charts)if(chart.getDom()===plot)disposeChart(chart);
