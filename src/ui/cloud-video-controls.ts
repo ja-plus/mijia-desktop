@@ -1,4 +1,5 @@
 import {mediaView} from '../media-surface';
+import {activeFullscreenElement,exitElementFullscreen,requestElementFullscreen} from '../element-fullscreen';
 import type {CloudVideoSequence} from '../cloud-video-sequence';
 import {button,element} from './dom';
 import {icon,officialIcon} from '../icons';
@@ -12,7 +13,7 @@ export class CloudVideoControls {
  get blocksSuspension():boolean{return this.saving;}
  constructor(private video:HTMLVideoElement,private viewport:HTMLElement,private error:(message:string)=>void,save?:()=>Promise<unknown>,private timeline?:CloudVideoSequence,private playError=error){
   this.pause.classList.add('cloud-video-pause');this.seek.type='range';this.seek.min='0';this.seek.step='.05';this.seek.value='0';this.seek.setAttribute('aria-label','录像播放进度');this.seek.addEventListener('input',()=>{if(this.timeline?.active)this.timeline.seek(Number(this.seek.value));else if(Number.isFinite(mediaView(video).duration))mediaView(video).currentTime=Number(this.seek.value);});
-  const full=button('','cloud-video-button',()=>{void(viewport.matches(':fullscreen')?document.exitFullscreen():viewport.requestFullscreen()).catch(()=>{});});const fullGlyph=officialIcon('camera:fullscreen');fullGlyph.setAttribute('viewBox','39 39 72 72');full.append(fullGlyph);full.setAttribute('aria-label','全屏');this.speed.setAttribute('aria-label','云录像播放速度');
+  const full=button('','cloud-video-button',()=>{void(activeFullscreenElement()===viewport?exitElementFullscreen():requestElementFullscreen(viewport)).catch(()=>{});});const fullGlyph=officialIcon('camera:fullscreen');fullGlyph.setAttribute('viewBox','39 39 72 72');full.append(fullGlyph);full.setAttribute('aria-label','全屏');this.speed.setAttribute('aria-label','云录像播放速度');
   this.speed.replaceChildren(this.speedLabel);
   this.root.append(this.pause,this.current,this.seek,this.duration,this.sound,this.speed,full);
   if(save){const download=this.download=button('','cloud-video-button',()=>{if(this.saving)return;this.saving=true;this.update();void save().catch(e=>this.error(e?.message??'录像保存失败，请重试。')).finally(()=>{this.saving=false;this.update();});});download.setAttribute('aria-label','保存云录像');download.append(downloadIcon());this.top.append(download);}

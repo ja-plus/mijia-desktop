@@ -19,6 +19,7 @@ import {cameraSoundIcon} from './camera-sound-icons';
 import {showCameraMediaSaved,clearCameraMediaToast} from './camera-media-toast';
 import {cameraTalkingStatus} from './camera-talking-status';
 import {CameraFullscreenZoom} from './camera-fullscreen-zoom';
+import {exitElementFullscreen,isElementFullscreen,requestElementFullscreen} from '../element-fullscreen';
 import type {Device} from '../types';
 import {button,element} from './dom';
 interface MonitorTileActions {
@@ -164,7 +165,7 @@ export class Tile {
  }
  private tool(label:string,glyph:CameraOutlineIcon,run:()=>void):HTMLButtonElement{return monitorTool(label,glyph,run);}
  private get isFullscreen():boolean{return this.viewIsFullscreen(this.root);}
- private viewIsFullscreen(view:HTMLElement):boolean{return document.fullscreenElement===view||view.hasAttribute('data-wall-fullscreen');}
+ private viewIsFullscreen(view:HTMLElement):boolean{return isElementFullscreen(view)||view.hasAttribute('data-wall-fullscreen');}
  private paintFullscreen(view:HTMLElement,control:HTMLButtonElement):void{
   const full=this.viewIsFullscreen(view),label=full?'退出画面全屏':'画面全屏';
   control.setAttribute('aria-label',label);control.setAttribute('aria-description',label);control.setAttribute('aria-pressed',String(full));
@@ -175,7 +176,7 @@ export class Tile {
   this.zoom.sync();this.secondView?.zoom.sync();
  };
  setWallFullscreen(view:HTMLElement,value:boolean):void{view.toggleAttribute('data-wall-fullscreen',value);this.fullscreenChanged();}
- private async fullscreen(view=this.root):Promise<void>{try{if(document.fullscreenElement===view)await document.exitFullscreen();else if(!this.actions.fullscreenInWall(view))await view.requestFullscreen();}catch(error){if(!this.disposed)this.showNotice(normalizeError(error).message);}}
+ private async fullscreen(view=this.root):Promise<void>{try{if(isElementFullscreen(view))await exitElementFullscreen();else if(!this.actions.fullscreenInWall(view))await requestElementFullscreen(view);}catch(error){if(!this.disposed)this.showNotice(normalizeError(error).message);}}
  get orderedViews():HTMLElement[]{return this.secondView?[this.root,this.secondView.root]:[this.root];}
  private get secondaryLens(){return monitorLenses(this.device).find(lens=>lens.id!==0);}
  setSplitLenses(enabled:boolean):boolean{
@@ -216,7 +217,7 @@ export class Tile {
    this.secondView.toolsActivity.dispose();
    this.secondView.zoom.close();
    const restoreFocus=!this.disposed&&root.contains(document.activeElement);
-   if(document.fullscreenElement===root)void document.exitFullscreen().catch(()=>{});
+   if(isElementFullscreen(root))void exitElementFullscreen().catch(()=>{});
    this.page.setMonitorLensHost();
    root.remove();
    this.secondView=undefined;delete this.root.dataset.lensId;
@@ -247,7 +248,13 @@ export class Tile {
   }
  }
  private hideQuality():void{this.closeQualityListeners?.();this.closeQualityListeners=undefined;this.qualityMenu.hidden=true;this.qualityButton.setAttribute('aria-expanded','false');}
- dismissOverlay():boolean{if(this.qualityMenu.hidden)return this.page.dismissPopup();this.hideQuality();this.qualityButton.focus();return true;}
+ dismissOverlay():boolean{
+  if(!this.qualityMenu.hidden){this.hideQuality();this.qualityButton.focus();return true;}
+  if(this.page.dismissPopup())return true;
+  const view=this.orderedViews.find(node=>isElementFullscreen(node));
+  if(view){void exitElementFullscreen().catch(()=>{});return true;}
+  return false;
+ }
  private updateButtons():void{
   this.updateAudioButtons();
   if(!this.qualityWriting){const label=this.page.qualityButtonLabel(this.quality),span=this.qualityButton.querySelector('span');if(span){if(span.textContent!==label)span.textContent=label;}else this.qualityButton.replaceChildren(element('span','',label));const title=`切换画质：${label}`;if((this.qualityButton.getAttribute('aria-description')??'')!==title)this.qualityButton.setAttribute('aria-description',title);if(this.qualityButton.getAttribute('aria-label')!==title)this.qualityButton.setAttribute('aria-label',title);}
@@ -422,5 +429,5 @@ export class Tile {
  private fail(issue?:AppError):void {if(this.disposed||this.failed)return;this.failed=true;this.disposePlayer();this.status('error',issue);this.root.dataset.decoderFailed='true';this.decoderFailed(issue);}
  private disposePlayer():void{this.viewKey='';this.events=[];this.page.stop();delete this.root.dataset.playing;this.root.removeAttribute('data-monitor-widescreen');}
 
- dispose():void{this.disposed=true;++this.actionEpoch;this.toolsActivity.dispose();this.hideQuality();clearCameraMediaToast(this.root);document.removeEventListener('fullscreenchange',this.fullscreenChanged);if(document.fullscreenElement===this.root)void document.exitFullscreen().catch(()=>{});this.setSplitLenses(false);this.zoom.close();this.disposePlayer();this.page.dispose();this.poster?.remove();this.root.remove();}
+ dispose():void{this.disposed=true;++this.actionEpoch;this.toolsActivity.dispose();this.hideQuality();clearCameraMediaToast(this.root);document.removeEventListener('fullscreenchange',this.fullscreenChanged);if(this.orderedViews.some(view=>isElementFullscreen(view)))void exitElementFullscreen().catch(()=>{});this.setSplitLenses(false);this.zoom.close();this.disposePlayer();this.page.dispose();this.poster?.remove();this.root.remove();}
 }

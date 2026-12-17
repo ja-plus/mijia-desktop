@@ -48,6 +48,7 @@ import {showCameraMediaSaved,clearCameraMediaToast} from './ui/camera-media-toas
 import {cameraTalkingStatus} from './ui/camera-talking-status';
 import {CameraFullscreenZoom} from './ui/camera-fullscreen-zoom';
 import {nativeFullscreen} from './desktop-fullscreen';
+import {activeFullscreenElement,exitElementFullscreen,requestElementFullscreen} from './element-fullscreen';
 export {cameraPageEligible} from './camera-eligibility';
 import type {CameraCardHandoff} from './ui/camera-card';
 
@@ -72,7 +73,7 @@ export class CameraPlayer{
  private usedHandoff?:CameraCardHandoff;
  private lensDeck=element('div','camera-lens-deck');private secondary?:CameraLensPlayer;private selectedLens=0;private lensChoiceVersion=0;private lensPreferenceKey='';private monitorPresentation=false;
  private zoom=new CameraFullscreenZoom(this.stage,()=>{
-  const full=document.fullscreenElement;
+  const full=activeFullscreenElement();
   if(full===this.viewport)return this.video;
   if(this.secondary?.viewport===full)return this.secondary?.video;
   if(this.widgetFullscreenExit&&nativeFullscreen())return this.primaryVideo;
@@ -251,8 +252,14 @@ export class CameraPlayer{
   this.stage.classList.toggle('camera-widget-expanded',!!exit);
   this.zoom.sync();
  }
- private toggleLensFullscreen(viewport:HTMLElement):void{if(this.widgetFullscreenExit){this.widgetFullscreenExit();return;}void(document.fullscreenElement===viewport?document.exitFullscreen():viewport.requestFullscreen()).catch(e=>this.showError(e));}
- private leaveLensFullscreen():void{const current=document.fullscreenElement;if(current&&(current===this.viewport||current===this.secondary?.viewport))void document.exitFullscreen().catch(()=>{});}
+ private lensFullscreen():HTMLElement|undefined{
+  const full=activeFullscreenElement();
+  if(full===this.viewport)return this.viewport;
+  if(this.secondary&&full===this.secondary.viewport)return this.secondary.viewport;
+  return undefined;
+ }
+ private toggleLensFullscreen(viewport:HTMLElement):void{if(this.widgetFullscreenExit){this.widgetFullscreenExit();return;}void(activeFullscreenElement()===viewport?exitElementFullscreen():requestElementFullscreen(viewport)).catch(e=>this.showError(e));}
+ private leaveLensFullscreen():void{if(this.lensFullscreen())void exitElementFullscreen().catch(()=>{});}
  screenshotPixels():string{return captureCameraLayout(this.lensDeck,this.secondary?[this.video,this.secondary.video]:[this.video]);}
  setMonitorPresentation(enabled:boolean):void{this.monitorPresentation=enabled;this.renderLenses();}
  setMonitorDeviceUnavailable(unavailable:boolean):void{
@@ -302,13 +309,15 @@ export class CameraPlayer{
   const owner=this.recordingLens??selected,target=!this.clip&&!this.cloudEvent&&this.secondary&&owner===this.secondary.lensId?this.secondary.viewport:this.viewport;
   if(this.recordingBadge.parentElement!==target)target.append(this.recordingBadge);
   this.recordingBadge.hidden=!this.recording;
-  const full=document.fullscreenElement;
+  const full=this.lensFullscreen();
+  const nativeLens=full?.hasAttribute('data-native-fullscreen')?full:undefined;
+  this.stage.classList.toggle('camera-lens-expanded',!!nativeLens&&!this.widgetFullscreenExit);
   const optionalInset=dual&&this.monitorPresentation&&!splitHost;
   const recordingLens=this.recording||this.recordingPending||this.operation&&this.recordingLens!==undefined?owner:undefined;
   const canWait=(lensId:number,viewport:HTMLElement)=>optionalInset&&selected!==lensId&&recordingLens!==lensId&&full!==viewport;
   setMediaInset(this.video,canWait(0,this.viewport));
   if(this.secondary)setMediaInset(this.secondary.video,canWait(this.secondary.lensId,this.secondary.viewport));
-  const talkTarget=full===this.viewport||full===this.secondary?.viewport?full:this.secondary&&selected===this.secondary.lensId?this.secondary.viewport:this.viewport;
+  const talkTarget=full??(this.secondary&&selected===this.secondary.lensId?this.secondary.viewport:this.viewport);
   if(talkTarget&&this.talkingBadge.parentElement!==talkTarget)talkTarget.append(this.talkingBadge);
   this.talkingBadge.hidden=!this.talking||this.talkPending;
   this.syncLensPresentation();
@@ -454,9 +463,9 @@ export class CameraPlayer{
  }
 
  private placeQualityPanel():void{
-  const full=document.fullscreenElement,host=full===this.viewport||full===this.secondary?.viewport?full:this.qualityHost;
+  const full=this.lensFullscreen(),host=full??this.qualityHost;
   if(host&&this.qualityPanel.parentElement!==host)host.append(this.qualityPanel);
-  this.qualityPanel.classList.toggle('camera-quality-fullscreen',host===full);
+  this.qualityPanel.classList.toggle('camera-quality-fullscreen',!!full&&host===full);
  }
  private closeQuality(focus=true):void{this.qualityPanel.hidden=true;this.qualityButton.setAttribute('aria-expanded','false');this.qualityReturn?.setAttribute('aria-expanded','false');if(focus)(this.qualityReturn??this.qualityButton).focus({preventScroll:true});}
  private fullscreenChanged=()=>{const open=!this.qualityPanel.hidden;this.closeQuality(false);this.placeQualityPanel();this.renderLenses();if(open&&(this.qualityReturn??this.qualityButton).isConnected)(this.qualityReturn??this.qualityButton).focus({preventScroll:true});};
@@ -493,6 +502,7 @@ export class CameraPlayer{
   if(this.closeDiagnostic?.()||dismissCameraDatePicker(this.stage)||this.care.dismissFilter())return true;
   if(!this.qualityPanel.hidden){this.closeQuality();return true;}
   if(!this.ptzPanel.hidden){this.ptzPanel.hidden=true;this.ptzButton.setAttribute('aria-pressed','false');this.ptzButton.focus({preventScroll:true});return true;}
+  if(this.lensFullscreen()){void exitElementFullscreen().catch(()=>{});return true;}
   return false;
  }
  retryStream():void{this.autoAttempted=false;this.stop();}
@@ -719,14 +729,14 @@ export class CameraPlayer{
   this.player?.destroy();this.player=undefined;
   this.video.loop=false;this.video.removeAttribute('src');this.video.load();
  }
- dispose():void{this.resourceResume=undefined;this.backgrounded=false;this.monitorPreviewPaused=false;++this.monitorPreviewVersion;this.leaveLensFullscreen();this.activatePower(false);this.stop();this.zoom.close();if(this.qualityHost)this.qualityHost.append(this.qualityPanel);this.secondary?.dispose();this.secondary?.viewport.remove();this.secondary=undefined;this.secondaryTools=undefined;this.qualityReturn=undefined;++this.auxiliaryVersion;this.auxiliaryBusy=false;this.care.clear();this.context=undefined;this.featureLoad=undefined;this.autoAttempted=false;window.removeEventListener('blur',this.blur);window.removeEventListener('desktop-fullscreen-state',this.fullscreenChanged);document.removeEventListener('fullscreenchange',this.fullscreenChanged);this.mounted=false;}
+ dispose():void{this.resourceResume=undefined;this.backgrounded=false;this.monitorPreviewPaused=false;++this.monitorPreviewVersion;this.leaveLensFullscreen();this.stage.classList.remove('camera-lens-expanded');this.activatePower(false);this.stop();this.zoom.close();if(this.qualityHost)this.qualityHost.append(this.qualityPanel);this.secondary?.dispose();this.secondary?.viewport.remove();this.secondary=undefined;this.secondaryTools=undefined;this.qualityReturn=undefined;++this.auxiliaryVersion;this.auxiliaryBusy=false;this.care.clear();this.context=undefined;this.featureLoad=undefined;this.autoAttempted=false;window.removeEventListener('blur',this.blur);window.removeEventListener('desktop-fullscreen-state',this.fullscreenChanged);document.removeEventListener('fullscreenchange',this.fullscreenChanged);this.mounted=false;}
  private async previewDiagnostic():Promise<void>{
   const context=this.context,epoch=this.epoch;
   if(!context)return;
   try{
    const report=await this.attempt.document(context,this.secondary?.playback);
    const {previewCameraReport}=await import('./ui/camera-diagnostic-dialog');
-   const card=this.diagnosticButton.closest<HTMLElement>('.camera-video-viewport:fullscreen, .page-camera');
+   const card=this.diagnosticButton.closest<HTMLElement>('.camera-video-viewport:is(:fullscreen,[data-native-fullscreen]), .page-camera');
    if(epoch!==this.epoch||!sameContext(context,this.context)||!card?.isConnected||card.querySelector('.camera-diagnostic-dialog[open]'))return;
    this.closeDiagnostic=previewCameraReport(JSON.stringify(report,null,2),report.summary??'摄像机连接诊断',card);
   }catch{if(epoch===this.epoch&&sameContext(context,this.context))this.setMessage('诊断暂不可用。');}

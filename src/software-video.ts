@@ -1,6 +1,7 @@
 import {invoke} from '@tauri-apps/api/core';
 import {listen,type UnlistenFn} from '@tauri-apps/api/event';
 import {attachSurface,detachSurface,mediaContext,mediaIsInset,mediaLayout,type SoftwareSurface} from './media-surface';
+import {activeFullscreenElement} from './element-fullscreen';
 import {REPLAY_FORWARD_BYTES} from './camera-replay-buffer';
 import type {WorkerProgress} from './camera-playback-trace';
 
@@ -75,7 +76,7 @@ function previewViewport(width:number,height:number,dpr:number,focused:boolean):
 function viewportSize(video:HTMLVideoElement,format:Options['format'],starting=false):{width:number;height:number}|undefined{
  const width=video.clientWidth,height=video.clientHeight;
  if((!width||!height)&&!starting)return;
- const tile=video.closest('.monitor-tile'),grid=tile?.parentElement,fullscreen=document.fullscreenElement;
+ const tile=video.closest('.monitor-tile'),grid=tile?.parentElement,fullscreen=activeFullscreenElement();
  const focused=format==='mpegts'&&(!tile||!grid||!tile.hasAttribute('data-off-page')&&(
   grid.querySelectorAll(':scope > .monitor-tile:not([data-off-page])').length<=1||
   !!fullscreen&&tile.contains(fullscreen)&&fullscreen.contains(video)));

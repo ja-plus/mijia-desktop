@@ -10,8 +10,8 @@
 .device-card:has(>.camera-card-preview:not([hidden]))>.device-card-content,
 .device-card:has(>.camera-card-preview:not([hidden]))>.device-card-open {visibility:hidden}
 .camera-card-preview[hidden],.camera-card-preview [hidden]{display:none!important}
-.camera-card-preview[data-preview-state="playing"]:not(:fullscreen) {background:transparent}
-.camera-card-preview:fullscreen {clip-path:none;background:#000}
+.camera-card-preview[data-preview-state="playing"]:not(:fullscreen):not([data-native-fullscreen]) {background:transparent}
+.camera-card-preview:is(:fullscreen,[data-native-fullscreen]) {clip-path:none;background:#000}
 .camera-card-video,.camera-card-shade,.camera-card-video>.camera-secondary-viewport {
  position:absolute;inset:0;width:100%;height:100%;pointer-events:none;
 }
@@ -19,7 +19,7 @@
 .camera-card-video>.camera-card-source {opacity:0}
 .camera-card-video :is(.camera-secondary-viewport,video,canvas,img) {background-color:transparent!important}
 .camera-card-video :is(video,canvas,img) {display:block;width:100%;height:100%;object-fit:cover!important}
-.camera-card-preview:fullscreen .camera-card-video :is(video,canvas) {object-fit:contain!important}
+.camera-card-preview:is(:fullscreen,[data-native-fullscreen]) .camera-card-video :is(video,canvas) {object-fit:contain!important}
 .camera-card-shade {background:linear-gradient(180deg,#10171e86,transparent 44%,transparent 57%,#10171e91)}
 .camera-card-preview:is([data-preview-state="idle"],[data-preview-state="loading"],[data-preview-state="paused"]) .camera-card-shade {
  background:radial-gradient(ellipse at 18% 62%,#96918b 0,transparent 56%),radial-gradient(ellipse at 60% 10%,#acb4c2 0,transparent 59%),linear-gradient(150deg,#515560,#737277);
@@ -29,7 +29,7 @@
  filter:blur(clamp(12px,8cqh,32px));transform:scale(1.2);
 }
 /* Reveal the idle backdrop at its final size instead of repainting its blur at each intermediate width. */
-.device-card[data-card-size="large"]>.camera-card-preview:not(:fullscreen):is([data-preview-state="idle"],[data-preview-state="loading"]) .camera-card-shade {
+.device-card[data-card-size="large"]>.camera-card-preview:not(:fullscreen):not([data-native-fullscreen]):is([data-preview-state="idle"],[data-preview-state="loading"]) .camera-card-shade {
  width:var(--large-card-width,100%);
 }
 .camera-card-preview[data-preview-state="paused"] .camera-card-video:has(>.camera-card-poster)+.camera-card-shade {
@@ -98,4 +98,9 @@
 @media(hover:hover) {
  .camera-card-preview[data-preview-state="playing"]:not([data-hover]):not(:has(:focus-visible)) :is(.camera-card-header,.camera-card-tools,.camera-card-shade) {opacity:0;pointer-events:none}
  .camera-card-preview[data-preview-state="playing"]:not([data-hover]):not(:has(:focus-visible)) .camera-card-button {pointer-events:none}
+}
+/* Linux native window fullscreen replaces the HTML5 Fullscreen API. */
+.element-native-fullscreen .device-card:has(>.camera-card-preview[data-native-fullscreen]) {
+ position:fixed;inset:0;z-index:120;width:100vw;height:100vh;max-width:none;max-height:none;
+ aspect-ratio:auto;margin:0;border-radius:0;container-type:normal;transform:none;
 }

@@ -4,6 +4,7 @@ import {icon} from '../icons';
 import {cameraOutlineIcon} from './camera-outline-icons';
 import {cameraSoundIcon} from './camera-sound-icons';
 import {CameraFullscreenZoom} from './camera-fullscreen-zoom';
+import {exitElementFullscreen,isElementFullscreen,requestElementFullscreen} from '../element-fullscreen';
 import {normalizeError} from '../logic';
 import {cameraViewMessage} from '../playback-error';
 import {CameraStreamRetry,isCameraInterruption} from '../camera-stream-retry';
@@ -76,7 +77,7 @@ function pausedPoster(surface:HTMLElement,frame?:HTMLCanvasElement):HTMLCanvasEl
 export class CameraCard {
  readonly root=element('section','camera-card-preview');
  private surface=element('div','camera-card-video');
- private zoom=new CameraFullscreenZoom(this.root,()=>document.fullscreenElement===this.root
+ private zoom=new CameraFullscreenZoom(this.root,()=>isElementFullscreen(this.root)
   ?this.surface.querySelector<HTMLVideoElement>('video')??undefined:undefined);
  private artwork=element('span');
  private room=element('strong','device-card-title');
@@ -124,7 +125,7 @@ export class CameraCard {
   });
   this.root.addEventListener('click',event=>{
    event.stopPropagation();
-   if(event.detail>1||this.navigating||document.fullscreenElement===this.root)return;
+   if(event.detail>1||this.navigating||isElementFullscreen(this.root))return;
    if(this.state==='playing')void this.navigate(false);
    else if(this.state!=='loading')void this.start(true);
   });
@@ -269,7 +270,7 @@ export class CameraCard {
   if(next==='paused')this.showPausedCover(frame);
   else {this.surface.replaceChildren();this.state=message?'error':'idle';}
   this.status.textContent=message??'';
-  if(document.fullscreenElement===this.root)void document.exitFullscreen().catch(()=>{});
+  if(isElementFullscreen(this.root))void exitElementFullscreen().catch(()=>{});
   this.update();return this.cleanup??Promise.resolve();
  }
  private streamFailed(failure:AppError):void{
@@ -279,7 +280,7 @@ export class CameraCard {
  }
 
  private updateQuality():void{
-  const quality=this.session?.quality?.(),full=document.fullscreenElement===this.root;
+  const quality=this.session?.quality?.(),full=isElementFullscreen(this.root);
   this.qualityButton.hidden=!full||this.state!=='playing'||!quality?.profiles.length;
   this.qualityButton.disabled=this.changingQuality;
   if(this.qualityButton.hidden){this.closeQuality();return;}
@@ -360,8 +361,8 @@ export class CameraCard {
  private async expand():Promise<void>{
   if(this.options.detached){await this.navigate(true);return;}
   try{
-   if(document.fullscreenElement===this.root)await document.exitFullscreen();
-   else await this.root.requestFullscreen();
+   if(isElementFullscreen(this.root))await exitElementFullscreen();
+   else await requestElementFullscreen(this.root);
   }catch{/* Fullscreen availability is platform-dependent. */}
  }
 
@@ -385,7 +386,7 @@ export class CameraCard {
   if(this.sound.dataset.audible!==String(this.audible)){
    this.sound.replaceChildren(cameraSoundIcon(this.audible));this.sound.dataset.audible=String(this.audible);
   }
-  this.fullscreen.setAttribute('aria-label',document.fullscreenElement===this.root?'退出全屏':'全屏');
+  this.fullscreen.setAttribute('aria-label',isElementFullscreen(this.root)?'退出全屏':'全屏');
   this.updateQuality();
   if(focused instanceof HTMLElement&&focused.matches(':focus-visible')&&this.root.contains(focused)&&focused.closest('[hidden]')){
    (playing?this.pause:loading?this.entry:this.play).focus({preventScroll:true});

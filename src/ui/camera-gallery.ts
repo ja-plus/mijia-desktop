@@ -10,6 +10,7 @@ import {dismissOnBackdrop} from './dialog-dismiss';
 import {bindDialogFocus} from './dialog-focus';
 import {deviceOpeningStage} from './device-loading';
 import {enter} from './motion';
+import {activeFullscreenElement,exitElementFullscreen} from '../element-fullscreen';
 import './camera-gallery.css';
 
 export interface GalleryCamera {
@@ -101,7 +102,7 @@ export class CameraGallery {
     finally{this.monitorButton.disabled=false;}
   }
   private escape(){
-    if(document.fullscreenElement){void document.exitFullscreen().catch(()=>{});return;}
+    if(activeFullscreenElement()){void exitElementFullscreen().catch(()=>{});return;}
     if(this.cancelOpening())return;
     if(!this.detail){this.back();return;}
     if(!this.detail.player.dismissPopup())this.closeDetail();

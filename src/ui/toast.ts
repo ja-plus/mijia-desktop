@@ -1,4 +1,5 @@
 import {icon} from '../icons';
+import {activeFullscreenElement} from '../element-fullscreen';
 import './camera-media-toast.css';
 
 let current:{owner:HTMLElement;node:HTMLDivElement;timer:ReturnType<typeof setTimeout>}|undefined;
@@ -6,9 +7,9 @@ function hide(node:HTMLElement):void{try{node.hidePopover?.();}catch{/* A fallba
 function place():void{
  if(!current)return;
  const {node,owner}=current;if(!owner.isConnected){clearToast(owner);return;}
- const host=document.fullscreenElement??[...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1)??document.body;
+ const active=activeFullscreenElement(),host=active??[...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1)??document.body;
  if(node.parentElement!==host){hide(node);host.append(node);}
- const body=document.body,title=body.classList.contains('desktop-framed')&&!body.classList.contains('monitor-mode')&&!document.fullscreenElement
+ const body=document.body,title=body.classList.contains('desktop-framed')&&!body.classList.contains('monitor-mode')&&!active
   ?getComputedStyle(body).getPropertyValue('--desktop-title-height').trim()||'40px':'0px';
  node.style.setProperty('--camera-toast-top',`calc(${title} + 12px)`);
  try{node.showPopover?.();}catch{/* Positioned fallback for older WebViews. */}

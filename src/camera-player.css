@@ -121,3 +121,27 @@
 .desktop-native-fullscreen .camera-widget-expanded .camera-lens-deck>[data-primary=false],
 .desktop-native-fullscreen .camera-widget-expanded .camera-lens-swap {display:none}
 .desktop-native-fullscreen .camera-widget-expanded .camera-live-actions {display:grid}
+/* Linux uses the native window fullscreen in place of the HTML5 Fullscreen API. */
+.element-native-fullscreen .camera-lens-expanded {padding:0;background:#000}
+.element-native-fullscreen .camera-lens-expanded>.page-camera {
+ flex:1;width:100%;height:100%;max-width:none;max-height:none;aspect-ratio:auto;
+ border-radius:0;box-shadow:none;background:#000;container-type:normal;
+}
+.element-native-fullscreen .camera-lens-expanded>.page-camera>* {zoom:1}
+.element-native-fullscreen .camera-lens-expanded .page-camera>.device-page-header,
+.element-native-fullscreen .camera-lens-expanded .device-page-scroll>:not(.camera-live-card),
+.element-native-fullscreen .camera-lens-expanded .camera-live-card>:not(.camera-lens-deck) {display:none}
+.element-native-fullscreen .camera-lens-expanded .page-camera>.device-page-scroll {
+ display:block;height:100%;padding:0;overflow:hidden;
+}
+.element-native-fullscreen .camera-lens-expanded :is(.camera-live-card,.camera-lens-deck) {
+ position:relative;inset:auto;flex:none;width:100%;height:100%;max-height:none;
+ aspect-ratio:auto;border-radius:0;z-index:auto;
+}
+.element-native-fullscreen .camera-lens-expanded .camera-lens-deck[data-layout]>:is(.camera-video-viewport,.camera-secondary-viewport):not([data-native-fullscreen]) {display:none}
+.element-native-fullscreen .camera-lens-expanded .camera-lens-deck[data-layout]>.camera-video-viewport[data-native-fullscreen],
+.element-native-fullscreen .camera-lens-expanded .camera-lens-deck[data-layout]>.camera-secondary-viewport[data-native-fullscreen] {
+ position:absolute;inset:0;display:block;flex:none;width:100%;height:100%;max-width:none;
+ aspect-ratio:auto!important;zoom:1;border:0;border-radius:0;box-shadow:none;background:#000;z-index:1;
+}
+.element-native-fullscreen .camera-lens-expanded .camera-lens-swap {display:none}
